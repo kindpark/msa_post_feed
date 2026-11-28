@@ -94,7 +94,7 @@ public class OutboxRelayService {
                 Thread.currentThread().interrupt();
                 // 그만하라 했기에 반복문을 멈추고 빠져나간뒤 서버를 종료시켜야함.
                 // 반복문을 멈추지 않으면 서버가 꺼지는데도 남은 행을 전부 보내고, sent처리를 못함.
-                return;
+                break;
             }
             catch (Exception e) {
                 // 6) 실패: JSON 읽기 실패, RabbitMQ 연결 실패 등.
