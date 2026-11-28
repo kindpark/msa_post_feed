@@ -69,7 +69,7 @@ public class FeedService {
             return new FeedPageResponseDto(List.of(),null);
         }
 
-        // 글을 가져온 뒤 캐시에서 꺼낸 순서대로 재정렬
+        // 글을 가져온 뒤 꺼낸 순서대로 재정렬
         Map<Long, Post> postMap = postRepository.findAllById(targetIds).stream()
                 .collect(Collectors.toMap(Post::getId, Function.identity()));
 
