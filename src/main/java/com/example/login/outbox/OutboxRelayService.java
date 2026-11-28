@@ -92,7 +92,7 @@ public class OutboxRelayService {
             catch(InterruptedException e){
                 // 그만하라는 일종의 표시
                 Thread.currentThread().interrupt();
-                // 그만하라 했기에 반복문을 멈추고 빠져나간뒤 서버를 종료시켜야함.
+                // 그만하라 했기에 반복문을 멈추고 빠져나간다.
                 // 반복문을 멈추지 않으면 서버가 꺼지는데도 남은 행을 전부 보내고, sent처리를 못함.
                 break;
             }
