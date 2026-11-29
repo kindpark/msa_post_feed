@@ -13,13 +13,18 @@ import com.example.login.post.entity.Post;
 import com.example.login.post.repository.PostRepository;
 import com.example.login.repost.RepostService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
 import java.util.List;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class PostService {
     private final PostRepository postRepository;
@@ -126,7 +131,7 @@ public class PostService {
                 .build();
         post.changeImages(dto.getImageUrls());
         Post saved = postRepository.save(post);
-        feedCache.evict(userId);
+        evictFeedCacheAfterCommit(userId);
         return PostResponseDto.from(saved, false, false);
     }
     //U
@@ -166,7 +171,7 @@ public class PostService {
             postRepository.decreaseQuoteCount(post.getQuoteId());
         }
         // 원글·답글·인용 모두 내 피드 캐시를 비운다
-        feedCache.evict(userId);
+        evictFeedCacheAfterCommit(userId);
     }
 
     @Transactional(readOnly = true)
@@ -217,5 +222,51 @@ public class PostService {
         return PostCountDto.builder()
                 .count(count)
                 .build();
+    }
+
+    /**
+     * 내 피드 캐시를 "커밋이 끝난 뒤에" 무효화한다.
+     *
+     * 왜 커밋 뒤인가 (outbox 기록이 커밋 전인 것과 반대):
+     *  - outbox 는 업무 데이터와 같이 저장되거나 같이 취소돼야 해서 커밋 전(BEFORE_COMMIT).
+     *  - 캐시 무효화는 커밋된 결과를 보고 해야 하는 부가 작업이라 커밋 후.
+     *    커밋 전에 지우면, 커밋되기 직전에 다른 요청이 피드를 열어 아직 커밋 안 된(옛) 목록으로
+     *    캐시를 다시 채울 수 있다 → 새 글이 TTL(60초) 동안 안 보인다.
+     *    그리고 롤백되면 애초에 지울 필요가 없었다.
+     *
+     * 왜 필요했나 (2026-11-30 장애 실험): 예전에는 트랜잭션 안에서 feedCache.evict 를 바로 불러서,
+     * Redis 가 죽으면 evict 예외 → 글 저장까지 롤백됐다. 기다리는 동안 DB 행 잠금과 커넥션도 쥐고 있었다.
+     *
+     * @TransactionalEventListener(phase = AFTER_COMMIT) 도 내부에서 이 방식(TransactionSynchronization)으로 동작한다.
+     * 여기서는 이벤트를 따로 만들지 않고 직접 예약했다.
+     */
+    private void evictFeedCacheAfterCommit(Long userId) {
+        // ① 지금 트랜잭션 안에서 실행 중인가? (@Transactional 메서드 안이면 true)
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            // ② 지금 실행하지 않고, 현재 트랜잭션에 "끝나면 이것도 해 줘" 라고 예약만 걸어 둔다.
+            //    그래서 Redis 를 기다리는 동안 DB 잠금·커넥션을 쥐고 있지 않는다 (커밋이 이미 끝난 뒤라서)
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                // ③ 커밋이 "성공한 직후"에만 불린다. 롤백되면 불리지 않는다 (지울 필요가 없으니 맞는 동작)
+                @Override
+                public void afterCommit() {
+                    try {
+                        // ④ 실제 무효화. Redis 가 죽어 있으면 spring.data.redis.timeout 만큼 기다린 뒤 예외
+                        feedCache.evict(userId);
+                    } catch (Exception e) {
+                        // ⑤ 실패해도 로그만 남긴다. 커밋은 이미 끝나서 되돌릴 것이 없고,
+                        //    다시 던지면 글은 저장됐는데 사용자에게는 에러가 보이는 "거짓 실패"가 된다.
+                        //    캐시는 TTL(60초)이 지나면 어차피 다시 만들어지므로 잠깐 옛 목록이 보이는 정도로 끝난다
+                        log.error("Failed to evict feed cache after commit for userId: {}", userId, e);
+                    }
+                }
+            });
+        } else {
+            // ⑥ 트랜잭션 밖에서 불렸다면 예약할 곳이 없으니 바로 실행하되, 같은 이유로 예외는 로그만
+            try {
+                feedCache.evict(userId);
+            } catch (Exception e) {
+                log.error("Failed to evict feed cache for userId: {}", userId, e);
+            }
+        }
     }
 }
