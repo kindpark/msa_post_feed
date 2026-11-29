@@ -16,8 +16,10 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.fail;
 
 @SpringBootTest(properties = "spring.jpa.hibernate.ddl-auto=create-drop")
 @Import(TestcontainersConfiguration.class)
@@ -54,6 +56,7 @@ public class PostLikeConcurrencyTest {
         CountDownLatch readyLatch = new CountDownLatch(count); // 모든 스레드를 준비
         CountDownLatch startLatch = new CountDownLatch(1);
         CountDownLatch doneLatch = new CountDownLatch(count);
+        AtomicInteger failCount = new AtomicInteger(0);
         // when
         for(int i = 1; i <= count; i++){
             final long userId = i;
@@ -62,11 +65,11 @@ public class PostLikeConcurrencyTest {
                     readyLatch.countDown();
                     startLatch.await(); // 모든 스레드가 모일 때까지 대기 후 동시 실행
                     postLikeService.toggle(postId, userId);
-                }catch (BusinessException e){
-                    throw new BusinessException(ErrorCode.DUPLICATE_RESOURCE);
                 }
                 catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
+                } catch(Exception e){
+                    failCount.incrementAndGet();
                 } finally {
                     doneLatch.countDown();
                 }
@@ -78,6 +81,7 @@ public class PostLikeConcurrencyTest {
         executorService.shutdown();
         // then: DB에서 최신 Post를 다시 조회해서 검증
         Post resultPost = postRepository.findById(postId).orElseThrow();
+        assertEquals(0, failCount.get());
         assertEquals(100, postLikeRepository.count());
         assertEquals(100, resultPost.getLikeCount());
     }
