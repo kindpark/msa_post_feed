@@ -1,0 +1,23 @@
+name: CI
+on:
+  push:
+    branches: [master]
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3 # v4.4.2
+
+      - name: Build with Gradle
+        run: ./gradlew build
+        env:
+          RABBITMQ_PASSWORD: ci-test-db-password
+          JWT_SECRET: q1q1q1q1q1q1q1q1q1q1q1q1q1q1q1q1q1q1q1q1q1q1q1q1q1q1
+          DB_PASSWORD: db-password
