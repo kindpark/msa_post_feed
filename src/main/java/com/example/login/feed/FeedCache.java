@@ -1,16 +1,16 @@
 package com.example.login.feed;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.DefaultTypedTuple;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 
+@Slf4j
 @Component
 public class FeedCache {
     private final StringRedisTemplate redis;
@@ -44,9 +44,16 @@ public class FeedCache {
         // 그대로 ZADD만 하면 이것들이 섞이니까, 지우고 새로 넣는 것.
         redis.delete(zk);
         // 새로운 아이디의 컬렉션에 담긴 수 만큼 순회를 한다.
-        for(FeedEntry entry : postIdsNewestFirst) {
-            //순회를 돌며 정보를 초기화 한다.
-            redis.opsForZSet().add(zk, entry.toMember(), entry.score());
+        if(!postIdsNewestFirst.isEmpty()){
+            // 메모리에서 TypedTuple.set으로 변환한다.
+            Set<ZSetOperations.TypedTuple<String>> tuples = new HashSet<>(postIdsNewestFirst.size());
+            // 튜플에 미리담기
+            for(FeedEntry entry : postIdsNewestFirst){
+                tuples.add(new DefaultTypedTuple<>(entry.toMember(), (double)entry.score()));
+            }
+            // 한번에 담아서 네트워크 호출을 많이 줄인다.
+            // 이전에는 한번 담을때마다 네트워크 호출 1번이라, 커넥션 풀이 고갈날 위험에 처했었음.
+            redis.opsForZSet().add(zk, tuples);
         }
         // ZSET의 수명을 ttl + 60초로 정하는 것입니다.
         // ready 키(ttl)보다 ZSET이 60초 더 오래 살게 해서,
