@@ -1,16 +1,22 @@
 package com.example.login.outbox;
 
+import com.example.login.common.outbox.NonRetryableOutboxException;
+import com.example.login.common.outbox.RetryableOutboxException;
 import com.example.login.config.RabbitMQConfig;
 import com.example.login.event.EventMessage;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -23,19 +29,36 @@ import java.util.concurrent.TimeUnit;
  *  - RabbitMQ 로 보낸 직후, sent 표시를 저장하기 전에 서버가 죽으면 그 행은 pending 으로 남아
  *    다음에 한 번 더 보내진다. 그래서 받는 쪽은 같은 이벤트가 두 번 와도 괜찮아야 한다
  *    (알림 서비스: event_id unique / X·탈퇴 정리: 두 번 지워도 결과가 같음).
+ *
+ * 실패 분류 (2026-12-01 결정, API_SPEC §9.3): "확실히 아는 것만 영구, 나머지는 전부 일시"
+ *  - 영구 실패: JSON 깨짐, 반송(returned) → NonRetryableOutboxException → 바로 failed.
+ *    failed 행은 사람이 원인을 고친 뒤 status 를 pending 으로 되돌리면 다시 보내진다.
+ *  - 일시 실패: 그 밖의 전부 (연결 실패, 확인 응답 타임아웃, nack, 모르는 예외) → pending 그대로, 몇 번이든 다시 보낸다.
+ *    브로커가 오래 죽어도 이벤트를 잃지 않는다. 대신 "오래 끊겼다"는 경고를 한 번 남긴다.
+ *  - 대가: 모르는 예외가 사실 영구적인 문제라면 그 행은 계속 재시도된다. attempts 가 비정상적으로 큰 행을 찾아 확인한다.
  */
 @Slf4j
 @Service
 // @Scheduled 를 동작하게 하는 스위치. 이게 없으면 @Scheduled 가 붙어 있어도 아무 일도 일어나지 않는다
 // (앱 전체 설정이라 보통은 메인 클래스나 @Configuration 에 둔다. 여기 있어도 동작은 같다)
 @EnableScheduling
-@AllArgsConstructor
+@RequiredArgsConstructor
 public class OutboxRelayService {
-    // 이 횟수만큼 실패하면 failed 로 두고 더는 보내지 않는다 (무한 재시도 방지, API_SPEC §9.3)
-    private static final int MAX_ATTEMPTS = 10;
+    // 마지막 성공 이후 이만큼 일시 실패만 이어지면 경고를 한 번 남긴다
+    static final Duration OUTAGE_WARN_AFTER = Duration.ofMinutes(1);
+
     private final RabbitTemplate rabbitTemplate;
     private final OutboxRepository outboxRepository;
     private final ObjectMapper objectMapper;
+
+    // 경고 판단에 쓰는 시계. 테스트에서 시각을 바꿀 수 있게 필드로 둔다
+    Clock clock = Clock.systemUTC();
+    // 발송기 전체의 상태 (행마다가 아니다). @Scheduled 는 한 스레드에서 순서대로 돌므로 동기화가 필요 없다.
+    // null 이면 아직 기준이 없다는 뜻. 첫 실행 시각을 "마지막 성공"으로 보고 시작한다
+    // → 서버를 켜자마자 실패해도 바로 경고하지 않는다
+    private Instant lastSuccessAt;
+    private boolean outageWarned = false;
+
     // 반복문 전체에 트랜젝션을 걸면, 중간의 행에 에러가 났을때 앞의 행들도
     // 롤백이 되어 다시 전송되기에
     // 매 반복문마다 트랜젝션을 줄수 없는 노릇이라..
@@ -53,73 +76,104 @@ public class OutboxRelayService {
         //    이 조회에 맞춰 엔티티에 (status, id) 인덱스를 걸어 두었다.
         //    한 번에 100개로 자르는 이유: 밀린 행이 많아도 한 주기가 너무 길어지지 않게. 남은 건 다음 주기에
         List<Outbox> pendingEvents = outboxRepository.findTop100ByStatusOrderByIdAsc("pending");
+        if (lastSuccessAt == null) {
+            lastSuccessAt = clock.instant();
+        }
 
         for (Outbox outbox : pendingEvents) {
-            // 2) 행마다 try-catch: 한 행이 실패해도 반복문이 멈추지 않고 다음 행을 계속 보낸다
             try {
-                // 3) 저장해 둔 JSON 문자열(payload)을 다시 EventMessage 객체로 읽는다.
+                // 2) 저장해 둔 JSON 문자열(payload)을 다시 EventMessage 객체로 읽는다.
                 //    문자열을 그대로 convertAndSend 에 넣으면 JSON 변환기가 문자열을 한 번 더 감싸
                 //    "\"{...}\"" 처럼 나가고, 받는 쪽이 EventMessage 로 읽지 못한다. 그래서 객체로 되돌려 보낸다
-                EventMessage message = objectMapper.readValue(outbox.getPayload(), EventMessage.class);
-                // 설정 파일의 Exchange 이름
-                String exchange = RabbitMQConfig.EXCHANGE_NAME;
-                // 4) RabbitMQ 로 전송. 라우팅 키 = 이벤트 type (예: "user.deleted")
-                //    → exchange 가 이 키에 바인딩된 큐들(알림 큐, X 탈퇴 정리 큐)에 한 통씩 넣는다.
-                //    참고: 예외 없이 끝나면 "보냈다"이지 "브로커가 받았다"는 확인은 아니다
-                //    (확실히 하려면 Publisher Confirms. 지금은 Rabbit 이 꺼져 있으면 여기서 예외가 나므로 충분)
-                // 일단은 지역 변수로 매번 새 영수증 발급
+                EventMessage message = readPayload(outbox);
+
+                // 3) RabbitMQ 로 전송. 라우팅 키 = 이벤트 type (예: "user.deleted")
                 CorrelationData correlationData = new CorrelationData(outbox.getEventId());
-                rabbitTemplate.convertAndSend(exchange, outbox.getType(), message, correlationData);
-                // 브로커의 응답을 대기한다.
+                rabbitTemplate.convertAndSend(RabbitMQConfig.EXCHANGE_NAME, outbox.getType(), message, correlationData);
+                // 브로커의 확인 응답(publisher confirm)을 기다린다
                 CorrelationData.Confirm confirm = correlationData.getFuture().get(3, TimeUnit.SECONDS);
 
                 if (!confirm.ack()) {
-                    throw new RuntimeException("RabbitMQ 브로커 Nack 응답 : " + confirm.reason());
+                    // nack: 브로커가 지금은 못 받는다 (자원 부족 등) → 나중에 다시
+                    throw new RetryableOutboxException("RabbitMQ 브로커 Nack 응답 : " + confirm.reason());
                 }
-
-                // 큐 라우팅 실패(반송) 여부 확인
                 if (correlationData.getReturned() != null) {
-                    throw new RuntimeException("RabbitMQ 큐 라우팅 실패 (Returned) - routingKey: " + outbox.getType());
+                    // 반송: 라우팅 키에 묶인 큐가 없다 → 사람이 큐 설정을 고쳐야 한다
+                    throw new NonRetryableOutboxException("RabbitMQ 큐 라우팅 실패 (Returned) - routingKey: " + outbox.getType());
                 }
-                // 응답 확인이 되면
-                // 5) 보냈으면 sent 로 바꾸고 보낸 시각을 기록 → 저장(이 save 가 바로 커밋된다)
-                //    다음 주기의 조회(status = pending)에는 더 이상 안 잡힌다 → 다시 보내지 않는다
+
+                // 보냈으면 sent 로 바꾸고 저장(이 save 가 바로 커밋된다)
+                // 다음 주기의 조회(status = pending)에는 더 이상 안 잡힌다 → 다시 보내지 않는다
                 outbox.markAsSent();
-
-                // 보내고, getFuture()를 해서 결과를 기다린다.
                 outboxRepository.save(outbox);
-            }
-            catch(InterruptedException e){
-                // 그만하라는 일종의 표시
+                onSuccess();
+            } catch (InterruptedException e) {
+                // 서버가 꺼지는 중이라는 신호. 표시를 되살리고 반복문을 멈춘다
+                // (멈추지 않으면 꺼지는 중에도 남은 행을 보내고, sent 표시를 못 할 수 있다)
                 Thread.currentThread().interrupt();
-                // 그만하라 했기에 반복문을 멈추고 빠져나간다.
-                // 반복문을 멈추지 않으면 서버가 꺼지는데도 남은 행을 전부 보내고, sent처리를 못함.
                 break;
-            }
-            catch (Exception e) {
-                // 6) 실패: JSON 읽기 실패, RabbitMQ 연결 실패 등.
-                //    상태는 pending 그대로 두고 시도 횟수만 올린다 → 다음 주기에 다시 시도된다
-                //outbox.increaseAttempts();
-
-                if (outbox.getAttempts() >= MAX_ATTEMPTS) {
-                    // 7) 10번 실패하면 failed 로 바꿔 더는 꺼내지 않는다(조회 조건이 pending 이므로).
-                    //    사람이 로그와 행을 보고 원인을 고친 뒤 status 를 pending 으로 되돌리면 다시 보내진다
-                    outbox.markAsFailed();
-                    log.error("아웃박스 이벤트 발행 최종 실패 - id: {}, type: {}, error: {}",
-                            outbox.getId(), outbox.getType(), e.getMessage(), e);
-                } else {
-                    log.warn("아웃박스 이벤트 발행 일시 실패 ({}/{}) - id: {}, error: {}",
-                            outbox.getAttempts(), MAX_ATTEMPTS, outbox.getId(), e.getMessage());
-                }
-                // 실패 상태/시도 횟수도 독립적으로 즉시 커밋 (만약 여기서 DB 장애가 나면 다음 주기에 재시도됨)
-                // 8) 이 save 까지 실패하면(DB 장애) 로그만 남기고 다음 행으로 넘어간다.
-                //    DB 에는 이전 상태(pending, 이전 시도 횟수)가 그대로 있으므로 다음 주기에 다시 시도된다
-                try {
-                    outboxRepository.save(outbox);
-                } catch (Exception dbEx) {
-                    log.error("아웃박스 실패 상태 업데이트 중 DB 오류 발생 - id: {}", outbox.getId(), dbEx);
-                }
+            } catch (NonRetryableOutboxException e) {
+                // 영구 실패: 확실히 아는 것만 (JSON 깨짐, 반송). 사람이 고쳐야 하므로 바로 failed
+                outbox.increaseAttempts();
+                outbox.markAsFailed();
+                log.error("아웃박스 이벤트 발행 영구 실패 - id: {}, type: {}, error: {}",
+                        outbox.getId(), outbox.getType(), e.getMessage(), e);
+                save(outbox);
+            } catch (Exception e) {
+                // 일시 실패: 그 밖의 전부 (연결 실패, 확인 응답 타임아웃, nack, 모르는 예외).
+                // 상태는 pending 그대로, 시도 횟수만 기록 → 다음 주기에 다시 시도된다
+                outbox.increaseAttempts();
+                log.debug("아웃박스 이벤트 발행 일시 실패 ({}번째) - id: {}, error: {}",
+                        outbox.getAttempts(), outbox.getId(), e.toString());
+                save(outbox);
+                onTransientFailure(e);
             }
         }
+    }
+
+    private EventMessage readPayload(Outbox outbox) {
+        try {
+            EventMessage message = objectMapper.readValue(outbox.getPayload(), EventMessage.class);
+            // payload 가 JSON "null" 이면 예외 없이 null 이 온다
+            if (message == null) {
+                throw new NonRetryableOutboxException("JSON 파싱 에러: payload 가 null");
+            }
+            return message;
+        } catch (JacksonException e) {
+            throw new NonRetryableOutboxException("JSON 파싱 에러", e);
+        }
+    }
+
+    private void onSuccess() {
+        if (outageWarned) {
+            log.info("아웃박스 발행 복구됨 - 끊긴 시간: {}초", Duration.between(lastSuccessAt, clock.instant()).toSeconds());
+            outageWarned = false;
+        }
+        lastSuccessAt = clock.instant();
+    }
+
+    private void onTransientFailure(Exception e) {
+        Duration down = Duration.between(lastSuccessAt, clock.instant());
+        if (!outageWarned && down.compareTo(OUTAGE_WARN_AFTER) >= 0) {
+            // 행마다·주기마다가 아니라 끊긴 동안 한 번만. 복구되면 onSuccess 가 "복구됨" 을 한 번 남긴다
+            log.warn("아웃박스 발행이 {}초째 실패 중입니다. RabbitMQ 상태를 확인하세요. 마지막 오류: {}",
+                    down.toSeconds(), e.toString());
+            outageWarned = true;
+        }
+    }
+
+    // 실패 상태·시도 횟수도 즉시 커밋한다. 이 save 까지 실패하면(DB 장애) 로그만 남기고 다음 행으로 넘어간다.
+    // DB 에는 이전 상태가 그대로 있으므로 다음 주기에 다시 시도된다
+    private void save(Outbox outbox) {
+        try {
+            outboxRepository.save(outbox);
+        } catch (Exception dbEx) {
+            log.error("아웃박스 실패 상태 업데이트 중 DB 오류 발생 - id: {}", outbox.getId(), dbEx);
+        }
+    }
+
+    // 테스트에서 경고 상태를 확인할 때 쓴다
+    boolean isOutageWarned() {
+        return outageWarned;
     }
 }
