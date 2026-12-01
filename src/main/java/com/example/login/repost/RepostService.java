@@ -65,6 +65,7 @@ public class RepostService {
                 );
             reposted = true;
         }
+        evictFeedCacheAfterCommit(userId);
         int currentRepostCount = postRepository.findRepostCountById(postId);
         return RepostResponseDto.from(reposted, currentRepostCount);
     }

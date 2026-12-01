@@ -2,6 +2,7 @@ package com.example.login.feed;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -33,7 +34,9 @@ public class FeedCache {
         return Boolean.TRUE.equals(redis.hasKey(readyKey(userId)));
     }
     // 다시 채우는 메서드이고, DB에서 가져온 id들로 ZEST를 새로 만든다.
-    public void rebuild(Long userId, Collection<Long> postIdsNewestFirst){
+    public void rebuild(
+            Long userId,
+            List<FeedEntry> postIdsNewestFirst){
         // zkey 정보 획득
         String zk = zKey(userId);
         // zkey 초기화? 왜 초기화하지?
@@ -41,9 +44,9 @@ public class FeedCache {
         // 그대로 ZADD만 하면 이것들이 섞이니까, 지우고 새로 넣는 것.
         redis.delete(zk);
         // 새로운 아이디의 컬렉션에 담긴 수 만큼 순회를 한다.
-        for(Long id : postIdsNewestFirst) {
+        for(FeedEntry entry : postIdsNewestFirst) {
             //순회를 돌며 정보를 초기화 한다.
-            redis.opsForZSet().add(zk, String.valueOf(id), id.doubleValue());
+            redis.opsForZSet().add(zk, entry.toMember(), entry.score());
         }
         // ZSET의 수명을 ttl + 60초로 정하는 것입니다.
         // ready 키(ttl)보다 ZSET이 60초 더 오래 살게 해서,
@@ -54,20 +57,25 @@ public class FeedCache {
 
     }
     // cursor 보다 작은 아이디를 최신순으로 size개, cursor==null이면 처음부터
-    public List<Long> page (Long userId, Long cursor, int size){
+    public List<FeedEntry> page (Long userId, Long cursor, int size){
         // null일때 무한대. 무한대는 즉 첫번째 커서라는 의미
         double max = cursor == null ? Double.POSITIVE_INFINITY : cursor - 1;
-        // 이건 잘 모르겠음
-        Set<String> members = redis.opsForZSet()
-                .reverseRangeByScore(zKey(userId), Double.NEGATIVE_INFINITY
+        // redis zset의 정렬 결과를 받음
+        Set<ZSetOperations.TypedTuple<String>> tuples = redis.opsForZSet()
+                .reverseRangeByScoreWithScores(zKey(userId), Double.NEGATIVE_INFINITY
                         ,max,0,size);
-        List<Long> ids = new ArrayList<>();
-        if(members != null){
-            members.forEach(
-                    m -> ids.add(Long.valueOf(m))
+        List<FeedEntry> feedEntries = new ArrayList<>();
+        if(tuples != null){
+            tuples.forEach(
+                    t ->
+                            feedEntries.add(
+                                    FeedEntry.from(t.getValue(), t.getScore()
+                            )
+                            )
             );
+
         }
-        return ids;
+        return feedEntries;
     }
     // 접속 종료때 사용할것 같다고 적었는데, 전혀 상관없음.
     // 캐시 무효화 하는 함수임. ready키만 지우면 다음 읽기에 isReady가 false가 되어

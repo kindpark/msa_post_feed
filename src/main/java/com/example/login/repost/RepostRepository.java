@@ -26,4 +26,13 @@ public interface RepostRepository extends JpaRepository<Repost, Long> {
     @Query("delete from Repost r" +
             " where r.userId =:userId")
     void deleteAllByUserId(@Param("userId") Long userId);
+
+    // 팔로잉 + 내가 한 재게시를 최신순 N개로
+    @Query("select r" +
+            " from Repost r" +
+            " where r.userId in :userIds" +
+            " order by r.id desc")
+    List<Repost> findRecentByUserIds(
+            @Param("userIds") Collection<Long> ids,
+            Limit limit);
 }

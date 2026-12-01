@@ -30,6 +30,17 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     List<Long> findRecentPostIdsByAuthors(
             @Param("authorIds") List<Long> authorIds,
             Limit size);
+
+    // 원글 ID와 작성시간
+    @Query("select p.id as id, p.createdAt as createdAt" +
+            " from Post p" +
+            " where p.userId in :userIds" +
+            " and p.parentId is null" +
+            " order by p.id desc")
+    List<PostTimeView> findByFollowingIdAndCreatedAt(
+            @Param("userIds") List<Long> authorIds, Limit limit
+
+    );
     // 글마다 나의 좋아요가 있는가?
     // DB의 조건문에 대해선 내가 안배웠으므로..
     String TEXT_ON_MY_LIKE_AND_REPOST = "select p as post," +
@@ -220,6 +231,5 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Query("update Post p set p.isDeleted=true" +
             " where p.userId =:userId")
     void softDeleteAllByUserId(@Param("userId")Long userId);
-
 }
 

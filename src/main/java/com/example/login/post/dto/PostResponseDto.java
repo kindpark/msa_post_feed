@@ -1,5 +1,6 @@
 package com.example.login.post.dto;
 
+import com.example.login.feed.FeedEntry;
 import com.example.login.post.entity.Post;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -21,6 +22,7 @@ public class PostResponseDto {
     private String content;
     private boolean liked;
     private boolean reposted;
+    private Long repostedBy;
     private String imageUrl;
     private List<String> imageUrls;
     private Integer likeCount;
@@ -41,6 +43,30 @@ public class PostResponseDto {
                 .content(entity.getContent())
                 .liked(liked)
                 .reposted(reposted)
+                .imageUrl(entity.getImageUrl())
+                .imageUrls(List.copyOf(entity.getImageUrls()))
+                .likeCount(entity.getLikeCount())
+                .commentCount(entity.getCommentCount())
+                .repostCount(entity.getRepostCount())
+                .quoteCount(entity.getQuoteCount())
+                .createdAt(entity.getCreatedAt())
+                .build();
+    }
+    // 리포스트
+    public static PostResponseDto from(
+            Post entity,
+            boolean liked,
+            boolean reposted,
+            Long repostedBy) {
+        return PostResponseDto.builder()
+                .id(entity.getId())
+                .userId(entity.getUserId())
+                .parentId(entity.getParentId())
+                .quoteId(entity.getQuoteId())
+                .content(entity.getContent())
+                .liked(liked)
+                .reposted(reposted)
+                .repostedBy(repostedBy)
                 .imageUrl(entity.getImageUrl())
                 .imageUrls(List.copyOf(entity.getImageUrls()))
                 .likeCount(entity.getLikeCount())
