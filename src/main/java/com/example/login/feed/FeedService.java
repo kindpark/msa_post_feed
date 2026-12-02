@@ -8,17 +8,19 @@ import com.example.login.post.repository.PostTimeView;
 import com.example.login.postlike.PostLikeRepository;
 import com.example.login.repost.Repost;
 import com.example.login.repost.RepostRepository;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-
+@Slf4j
 @Service
 public class FeedService {
     //private final UserClient userClient;
@@ -54,30 +56,51 @@ public class FeedService {
             Long cursor,
             int size) {
         int pageSize = Math.min(Math.max(size, 1), 50);
-        // 캐시가 없다면, 채운다.
-        if (!feedCache.isReady(userId)){
-            List<Long> authorIds = new ArrayList<>(followReader.followingIds(userId));
-            authorIds.add(userId);
-
-            List<PostTimeView> posts = postRepository.findByFollowingIdAndCreatedAt(authorIds, Limit.of(cacheSize));
-            List<Repost> reposts = repostRepository.findRecentByUserIds(authorIds, Limit.of(cacheSize));
-
-            List<FeedEntry> entries = new ArrayList<>();
-            for(PostTimeView p : posts){
-                entries.add(new FeedEntry(p.getId(), null, p.getCreatedAt().atZone(ZoneId.of("Asia/Seoul")).toInstant().toEpochMilli()));
+        // redis 다운
+        boolean redisDown = false;
+        boolean isReady = false;
+        List<FeedEntry> fetchedIds = null;
+        List<FeedEntry> dbEntries = null;
+        try{
+            isReady = feedCache.isReady(userId);
+        }catch(RedisConnectionFailureException | QueryTimeoutException e){
+            log.warn("Redis isReady 실패 {} {}", userId, e.toString());
+            redisDown = true;
+        }
+        if(!isReady && !redisDown){
+            dbEntries = setFeedCache(userId);
+            try{
+                feedCache.rebuild(userId, dbEntries);
+            }catch(RedisConnectionFailureException | QueryTimeoutException e){
+                log.warn("Redis rebuild 실패 (userId: {}) {}", userId, e.toString());
+                redisDown = true;
             }
-            for(Repost p : reposts){
-                entries.add(new FeedEntry(p.getPostId(), p.getUserId(), p.getCreatedAt().atZone(ZoneId.of("Asia/Seoul")).toInstant().toEpochMilli()));
+        }
+        if(!redisDown){
+            try {
+                // 이번 페이지의 ID를 꺼낸다.
+                fetchedIds = feedCache.page(userId, cursor, pageSize + 1);
+            }catch(RedisConnectionFailureException | QueryTimeoutException e) {
+                log.warn("Redis 장애로 인해 DB Fallback으로 피드를 조회합니다. userId: {} {}", userId, e.toString());
+                redisDown = true;
             }
-            entries.sort(Comparator.comparingLong(FeedEntry::score).reversed());
-            if (entries.size() > cacheSize) {
-                entries.subList(cacheSize, entries.size()).clear();
-            }
-            feedCache.rebuild(userId, entries);
 
         }
-    // 이번 페이지의 ID를 꺼낸다.
-        List<FeedEntry> fetchedIds = feedCache.page(userId, cursor, pageSize + 1);
+        if(redisDown){
+            // 담을 파일의 null 확인
+            if(dbEntries == null){
+                dbEntries = setFeedCache(userId);
+            }
+            //dbentries의 null 확인을 했기에, dbentries의 filter
+            if(cursor != null) {
+                dbEntries = dbEntries.stream()
+                        .filter(entry -> entry.score() < cursor)
+                        .toList();
+            }
+            int limit = Math.min(dbEntries.size(), pageSize+1);
+            fetchedIds = dbEntries.subList(0, limit);
+        }
+
         // hasNext 판별 및 초과분 제거
         boolean hasNext = fetchedIds.size() > pageSize;
         List<FeedEntry> targetEntries = hasNext ? fetchedIds.subList(0, pageSize) : fetchedIds;
@@ -111,5 +134,24 @@ public class FeedService {
 
         return new FeedPageResponseDto(items, nextCursor);
     }
+    private List<FeedEntry> setFeedCache(Long userId){
+        List<Long> authorIds = new ArrayList<>(followReader.followingIds(userId));
+        authorIds.add(userId);
 
+        List<PostTimeView> posts = postRepository.findByFollowingIdAndCreatedAt(authorIds, Limit.of(cacheSize));
+        List<Repost> reposts = repostRepository.findRecentByUserIds(authorIds, Limit.of(cacheSize));
+
+        List<FeedEntry> entries = new ArrayList<>();
+        for(PostTimeView p : posts){
+            entries.add(FeedEntry.post(p.getId(), p.getCreatedAt()));
+        }
+        for(Repost p : reposts){
+            entries.add(FeedEntry.repost(p.getPostId(), p.getUserId(), p.getCreatedAt()));
+        }
+        entries.sort(Comparator.comparingLong(FeedEntry::score).reversed());
+        if (entries.size() > cacheSize) {
+            entries.subList(cacheSize, entries.size()).clear();
+        }
+        return entries;
+    }
 }
