@@ -9,51 +9,38 @@ import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
+import java.security.PublicKey;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.Base64;
 import java.util.Date;
 
 @Component
 public class JwtUtil {
         private final long EXPIRATION_TIME = 1000L * 60 * 60 * 2;
 
-    @Value("${jwt.secret}")
-    private String secretKeyString;
+    @Value("${jwt.public-key}")
+    private String publicKeyString;
 
-    private SecretKey secretKey;
-    // 32자 검증
+    private PublicKey publicKey;
+
     @PostConstruct
     public void init() {
-        // 빈 문자 및 null 체크
-        if (secretKeyString == null || secretKeyString.isBlank()){
-            throw new IllegalArgumentException("JWT 비밀키가 설정되지 않음.");
-        }
-        byte[] keyBytes = secretKeyString.getBytes(StandardCharsets.UTF_8);
+        try{
+            byte[] publicBytes = decodePemToBytes(publicKeyString);
 
-        if (keyBytes.length < 32){
-            throw new IllegalArgumentException("JWT 비밀키는 최소 32바이트 이상이어야 합니다.");
+            this.publicKey = getPublicKey(publicBytes);
+        }catch(Exception e){
+            throw new IllegalStateException("JWT 키 초기화에 실패했습니다.", e);
         }
-        // 싱글톤 SecretKey 객체 생성
-        this.secretKey = Keys.hmacShaKeyFor(keyBytes);
     }
-        //사용자 이메일 주입받아 JWT ACCESS TOKEN 생성
-    public String generateToken(Long id, String nickname, String role){
-            Date now = new Date();
-            Date validity = new Date(now.getTime() + EXPIRATION_TIME);
 
-            return Jwts.builder()
-                    .subject(String.valueOf(id))
-                    .claim("nickname", nickname)
-                    .claim("role", role)
-                    .issuedAt(now)
-                    .expiration(validity)
-                    .signWith(secretKey)
-                    .compact();
-    }
     /**
      * 토큰에서 사용자 이메일(Subject) 추출
      */
     public String getEmailFromToken(String token) {
         return Jwts.parser()
-                .verifyWith(secretKey)
+                .verifyWith(publicKey)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload()
@@ -65,7 +52,7 @@ public class JwtUtil {
      */
     public boolean validateToken(String token) {
         try {
-            Jwts.parser().verifyWith(secretKey).build().parseSignedClaims(token);
+            Jwts.parser().verifyWith(publicKey).build().parseSignedClaims(token);
             return true;
         } catch (JwtException | IllegalArgumentException e) {
             return false;
@@ -74,7 +61,7 @@ public class JwtUtil {
     // 토큰에서 사용자 ID 추출
     public Long getUserIdFromToken(String token){
         String subject = Jwts.parser()
-                .verifyWith(secretKey)
+                .verifyWith(publicKey)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload()
@@ -84,7 +71,7 @@ public class JwtUtil {
     // 토큰에서 닉네임 추출
     public String getNicknameFromToken(String token){
         return Jwts.parser()
-                .verifyWith(secretKey)
+                .verifyWith(publicKey)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload()
@@ -93,10 +80,26 @@ public class JwtUtil {
     // 토큰에서 역할 추출
     public String getRoleFromToken(String token) {
         return Jwts.parser()
-                .verifyWith(secretKey)
+                .verifyWith(publicKey)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload()
                 .get("role", String.class);
+    }
+    // PEM 형식 문자열(또는 순수 Base64 문자열)을 byte[]로 디코딩
+    private byte[] decodePemToBytes(String keyString) {
+        String cleanBase64 = keyString
+                .replaceAll("-----BEGIN [A-Z ]+-----", "")
+                .replaceAll("-----END [A-Z ]+-----", "")
+                .replaceAll("\\s", ""); // 줄바꿈(\n, \r) 및 공백 제거
+        return Base64.getDecoder().decode(cleanBase64);
+    }
+    // 퍼블릭 키 변환
+    private PublicKey getPublicKey(byte[] keyBytes) throws Exception{
+        // x509스펙으로 래핑
+        X509EncodedKeySpec spec = new X509EncodedKeySpec(keyBytes);
+        //  key factory를 통해 publickey 객체 생성
+        KeyFactory keyFactory = KeyFactory.getInstance("EC");
+        return keyFactory.generatePublic(spec);
     }
 }
