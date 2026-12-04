@@ -77,6 +77,16 @@ public class JwtUtil {
                 .getPayload()
                 .get("nickname", String.class);
     }
+    // 토큰에서 버전 추출. ver 가 없는 옛 토큰은 0. JSON 숫자는 Integer 로 올 수 있어 Number 로 받는다
+    public long getVersionFromToken(String token){
+        Object ver = Jwts.parser()
+                .verifyWith(publicKey)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload()
+                .get("ver");
+        return ver instanceof Number n ? n.longValue() : 0L;
+    }
     // 토큰에서 역할 추출
     public String getRoleFromToken(String token) {
         return Jwts.parser()
