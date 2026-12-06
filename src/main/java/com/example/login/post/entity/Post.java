@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name="posts")
 @Getter
 @NoArgsConstructor(access= AccessLevel.PROTECTED)
 @AllArgsConstructor
@@ -20,6 +19,8 @@ import java.util.List;
 @SQLDelete(sql = "update posts set is_deleted=true where id = ?")
 @SQLRestriction("is_deleted = false")
 @EntityListeners(AuditingEntityListener.class)
+@Table(name = "posts",
+        indexes = @Index(name = "idx_post_user_id", columnList = "user_id"))
 public class Post {
     //글 그자체의 ID
     @Id

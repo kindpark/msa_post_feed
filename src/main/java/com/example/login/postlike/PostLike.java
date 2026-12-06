@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
 @Table(name = "post_likes",
         uniqueConstraints = @UniqueConstraint(name = "uk_post_user",
                 columnNames = {"post_id", "user_id"}),
-        indexes = @Index(name = "post_id", columnList = "user_id"))
+        indexes = @Index(name = "idx_post_like_user_id", columnList = "user_id"))
 public class PostLike {
     //누가? 어떤글에? 좋아요를 눌렀는가
     @Id

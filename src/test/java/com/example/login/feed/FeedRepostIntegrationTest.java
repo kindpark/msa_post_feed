@@ -36,7 +36,6 @@ import static org.mockito.Mockito.when;
  * getter 대신 JSON 으로 읽는다 (지금도 컴파일되고, 실행하면 실패하게). 필드를 만든 뒤 getter 로 바꿔도 된다.
  */
 @SpringBootTest(properties = {
-        "spring.jpa.hibernate.ddl-auto=create-drop",
         // application.properties 의 spring.data.redis.timeout=1 은 단위가 없어 1ms 로 읽힌다 (과제 5).
         // 그대로면 Redis 명령이 가끔 시간 초과로 실패해서, 이 테스트가 보려는 것과 다른 이유로 깨진다
         "spring.data.redis.timeout=2s"
