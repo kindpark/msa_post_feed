@@ -92,6 +92,8 @@ public class GlobalExceptionHandler {
         return toResponse(ErrorResponse.of(ErrorCode.LOCK_CONFLICT));
     }
 
+    /** 경로는 있지만 지원하지 않는 HTTP 메서드로 요청한 경우 */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException e){
         log.warn("지원하지 않는 HTTP 메서드 요청, 요청 메서드 : {}, 허용 메서드 : {}", e.getMethod(), e.getSupportedMethods());
         return toResponse(ErrorResponse.of(ErrorCode.METHOD_NOT_ALLOWED));
