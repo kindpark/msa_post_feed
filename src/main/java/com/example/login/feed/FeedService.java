@@ -10,12 +10,12 @@ import com.example.login.repost.Repost;
 import com.example.login.repost.RepostRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataAccessException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
 import java.util.function.Function;
@@ -30,6 +30,7 @@ public class FeedService {
     private final RepostRepository repostRepository;
     private final int cacheSize;
     private final FollowReader followReader;
+    private final TransactionTemplate readTransaction;
     // 피드 캐시 사이즈 때문에 requireArgsconstructor 쓰지않음
     public FeedService(
             //UserClient userClient,
@@ -38,7 +39,8 @@ public class FeedService {
             PostLikeRepository postLikeRepository,
             RepostRepository repostRepository,
             @Value("${feed.cache-size:200}") int cacheSize,
-            FollowReader followReader
+            FollowReader followReader,
+            PlatformTransactionManager transactionManager
     ){
         //this.userClient = userClient;
         this.postRepository = postRepository;
@@ -47,10 +49,14 @@ public class FeedService {
         this.repostRepository = repostRepository;
         this.cacheSize = cacheSize;
         this.followReader = followReader;
+        this.readTransaction = new TransactionTemplate(transactionManager);
+        this.readTransaction.setReadOnly(true);
     }
 
     //팔로워 포스트, 좋아요 읽어옴
-    @Transactional(readOnly = true)
+    // 트랜잭션을 걸지 않는다: 캐시가 없으면 user-service 를 HTTP 로 부르는데(최대 8초),
+    // 그동안 DB 커넥션을 쥐고 있으면 user-service 가 느려질 때 커넥션 풀까지 바닥난다.
+    // DB 조회는 각 repository 트랜잭션과 아래 toPage 의 트랜잭션에서만 한다
     public FeedPageResponseDto getFeed(
             Long userId,
             Long cursor,
@@ -101,6 +107,12 @@ public class FeedService {
             fetchedIds = dbEntries.subList(0, limit);
         }
 
+        List<FeedEntry> entries = fetchedIds;
+        // 글의 이미지 목록이 지연 로딩이라 조회와 DTO 변환을 한 트랜잭션에 묶는다
+        return readTransaction.execute(status -> toPage(userId, entries, pageSize));
+    }
+
+    private FeedPageResponseDto toPage(Long userId, List<FeedEntry> fetchedIds, int pageSize) {
         // hasNext 판별 및 초과분 제거
         boolean hasNext = fetchedIds.size() > pageSize;
         List<FeedEntry> targetEntries = hasNext ? fetchedIds.subList(0, pageSize) : fetchedIds;

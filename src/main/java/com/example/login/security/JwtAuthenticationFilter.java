@@ -8,7 +8,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.http.ResponseCookie;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -41,14 +40,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
 
             // 토큰 검증 및 securitycontext에 인증 정보 등록
-            if (token != null && jwtUtil.validateToken(token)){
-                Long userId = jwtUtil.getUserIdFromToken(token);
+            JwtUtil.AccessToken accessToken = token == null ? null : jwtUtil.parse(token).orElse(null);
+            if (accessToken != null){
+                Long userId = accessToken.userId();
                 // 비번 변경 등으로 user-service 가 버전을 올렸으면 옛 토큰. 인증 안 세우고 넘기면 EntryPoint 가 401
-                if (!isCurrentVersion(userId, token)) {
+                if (!isCurrentVersion(accessToken)) {
                     filterChain.doFilter(request, response);
                     return;
                 }
-                String role = jwtUtil.getRoleFromToken(token);
+                String role = accessToken.role();
 
                 String authoritiyCode = role.startsWith("ROLE_") ? role : "ROLE_" + role;
                 List<SimpleGrantedAuthority> authorities = Collections.singletonList(new SimpleGrantedAuthority(authoritiyCode));
@@ -67,11 +67,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     // fail-open: Redis 를 못 읽으면 통과시킨다. 무효화는 비번 변경 직후 최대 15분 구멍을 막는 보조 장치라서,
     // Redis 장애 하나로 이 서비스 전체가 401 이 되는 것보다 낫다. 서명·만료 검증은 이미 통과한 토큰이다
-    private boolean isCurrentVersion(Long userId, String token) {
+    private boolean isCurrentVersion(JwtUtil.AccessToken accessToken) {
         try {
-            String v = redisTemplate.opsForValue().get(VERSION_PREFIX + userId);
+            String v = redisTemplate.opsForValue().get(VERSION_PREFIX + accessToken.userId());
             long current = v == null ? 0L : Long.parseLong(v);
-            return jwtUtil.getVersionFromToken(token) >= current;
+            return accessToken.version() >= current;
         } catch (DataAccessException e) {
             logger.warn("token version check skipped: redis unavailable", e);
             return true;

@@ -11,13 +11,10 @@ import com.example.login.post.entity.Post;
 import com.example.login.post.repository.PostRepository;
 import com.example.login.postlike.PostLikeRepository;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.*;
 import java.util.function.Function;
@@ -27,7 +24,6 @@ import static com.example.login.event.EventMessage.ofQuote;
 
 // 리포스트 수정의 개념은, 게시글 수정으로 넘겨도 될듯 하다.
 @Service
-@Slf4j
 @RequiredArgsConstructor
 public class RepostService {
     private final RepostRepository repostRepository;
@@ -65,7 +61,7 @@ public class RepostService {
                 );
             reposted = true;
         }
-        evictFeedCacheAfterCommit(userId);
+        feedCache.evictAfterCommit(userId);
         int currentRepostCount = postRepository.findRepostCountById(postId);
         return RepostResponseDto.from(reposted, currentRepostCount);
     }
@@ -86,7 +82,7 @@ public class RepostService {
         // 인용수 증가
         postRepository.increaseQuoteCount(postId);
 
-        evictFeedCacheAfterCommit(userId);
+        feedCache.evictAfterCommit(userId);
         eventPublisher.publishEvent(ofQuote(userId, post.getUserId(), savedPost.getId()));
 
         return PostResponseDto.from(savedPost, false, false);
@@ -98,9 +94,6 @@ public class RepostService {
             Long userId,
             Long postId
     ){
-        Post post = postRepository.findById(postId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.POST_NOT_FOUND));
-
         Post save = Post.builder()
                 .userId(userId)
                 .content(content)
@@ -158,26 +151,4 @@ public class RepostService {
                 .toList();
         return new PostPageResponseDto(items, nextCursor);
     }
-    private void evictFeedCacheAfterCommit(Long userId) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    try {
-                        feedCache.evict(userId);
-                    } catch (Exception e) {
-                        log.error("Failed to evict feed cache after commit for userId: {}", userId, e);
-                    }
-                }
-            });
-        } else {
-            // 트랜잭션 환경이 아닐 경우 즉시 실행하되 예외 방어
-            try {
-                feedCache.evict(userId);
-            } catch (Exception e) {
-                log.error("Failed to evict feed cache for userId: {}", userId, e);
-            }
-        }
-    }
-
 }

@@ -14,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -169,5 +170,17 @@ class FeedRepostIntegrationTest {
         // then: 원글 항목은 그대로
         List<Item> feed = items(feedService.getFeed(C, null, 10));
         assertThat(feed).containsExactly(Item.original(p2), Item.original(p1));
+    }
+
+    @Test
+    void 팔로우_조회는_DB_트랜잭션_밖에서_한다() {
+        // user-service 응답을 기다리는 동안 DB 커넥션을 쥐고 있으면 안 된다
+        Post p1 = write(A, "글");
+        when(followReader.followingIds(C)).thenAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return List.of(A);
+        });
+
+        assertThat(items(feedService.getFeed(C, null, 10))).containsExactly(Item.original(p1));
     }
 }
