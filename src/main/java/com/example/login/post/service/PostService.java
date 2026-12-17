@@ -57,8 +57,6 @@ public class PostService {
     //댓글작성(단순 게시판의 답글 개념이 아니라, X마냥 피드의 답글을 남기는 개념)
     //long id가 글의 id
     //JPA의 @ManyToOne 같은 연관관계를 따로 만들 필요가 없습니다.
-    // PostLike에서 postId를 숫자로 저장한 것과 같은 방식입니다.
-    // 숫자를 넣어 저장하면 그게 관계입니다.
     @Transactional
     public PostResponseDto createReply(
             PostRequestDto dto,
@@ -172,7 +170,6 @@ public class PostService {
 
     @Transactional(readOnly = true)
     public Boolean existsPost(Long postId){
-
         return postRepository.existsById(postId);
     }
 

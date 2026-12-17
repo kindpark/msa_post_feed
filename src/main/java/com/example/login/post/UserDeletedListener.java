@@ -23,10 +23,7 @@ public class UserDeletedListener {
 
 
     @Transactional
-    @RabbitListener(
-            queues = RabbitMQConfig.USER_DELETED_QUEUE
-
-    )
+    @RabbitListener(queues = RabbitMQConfig.USER_DELETED_QUEUE)
     public void handleUserDeleted(EventMessage eventMessage){
         postRepository.decreaseLikeCountOfPostsLikedBy(eventMessage.getActorId());
         postLikeRepository.deleteAllByUserId(eventMessage.getActorId());

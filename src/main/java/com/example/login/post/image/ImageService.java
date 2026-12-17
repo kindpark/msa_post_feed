@@ -106,9 +106,10 @@ public class ImageService {
             throw new RuntimeException("파일 저장 중 오류가 발생하였습니다: " + originalFilename, e);
         }
     }
-    /**
-     * 확장자 추출 및 화이트리스트 검증
-     */
+    // 화이트리스트 검증코드
+    // 파일명 검증용 cat.png = cat.PNG,
+    // cat, cat.  확장자 없음 -> 에러
+    // .jsp .png.exe 등 유효하지 않은 확장자 -> 에러
     private String extractAndValidateExtension(String filename) {
         int dotIndex = filename.lastIndexOf('.');
         if (dotIndex == -1 || dotIndex == filename.length() - 1) {

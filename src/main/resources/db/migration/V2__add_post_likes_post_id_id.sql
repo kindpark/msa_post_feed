@@ -1,0 +1,1 @@
+alter table post_likes add index idx_post_likes_post_id_id(post_id, id);

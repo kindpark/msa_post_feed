@@ -28,15 +28,14 @@ public class PostLikeController {
             return ResponseEntity.ok(new PostLikeResponseDto(true));
         }
     }
-    /*
-    //포스트의 좋아요 누른 사람 보기(추후 사용)
+    //포스트의 좋아요 누른 사람 보기
     @GetMapping
-    public ResponseEntity<List<Long>> getPostLike(
-
-            @AuthenticationPrincipal Long userId
+    public ResponseEntity<PostLikeUsersResponseDto> getLikeUsers(
+            @PathVariable Long postId,
+            @RequestParam(required = false) Long cursor,
+            @RequestParam(defaultValue = "10") int size
     ){
-        return ResponseEntity.ok(postLikeService.getLikePosts(posts, userId));
+        return ResponseEntity.ok(postLikeService.getLikeUsers(postId, cursor, size));
     }
 
-     */
 }

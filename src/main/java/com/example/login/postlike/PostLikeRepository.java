@@ -1,9 +1,11 @@
 package com.example.login.postlike;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.web.bind.annotation.PathVariable;
 
 import java.util.Collection;
 import java.util.List;
@@ -20,4 +22,10 @@ public interface PostLikeRepository extends JpaRepository<PostLike, Long> {
     @Query("delete from PostLike l" +
             " where l.userId =:userId")
     void deleteAllByUserId(@Param("userId") Long userId);
+    @Query("select l" +
+            " from PostLike l" +
+            " where l.postId =:postId" +
+                " and( :cursor is null or l.id < :cursor)" +
+            " order by l.id desc")
+    List<PostLike> findPostLikesByPostId(@Param("postId") Long postId, @Param("cursor") Long cursor, Limit limit);
 }

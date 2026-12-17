@@ -42,7 +42,6 @@ public interface PostRepository extends JpaRepository<Post, Long> {
 
     );
     // 글마다 나의 좋아요가 있는가?
-    // DB의 조건문에 대해선 내가 안배웠으므로..
     String TEXT_ON_MY_LIKE_AND_REPOST = "select p as post," +
             " case when l.id is not null then true else false end as liked," +
             " case when r.id is not null then true else false end as reposted"+
@@ -212,19 +211,16 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     List<ParentIdAndCount> countQuotesPerOriginalByUser(@Param("userId") Long userId);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("""
-    UPDATE Post p
-    SET p.commentCount = GREATEST(p.commentCount - :n, 0)
-    WHERE p.id = :id
-""")
+    @Query(
+    "UPDATE Post p" +
+    " SET p.commentCount = GREATEST(p.commentCount - :n, 0)" +
+    " WHERE p.id = :id")
     void decreaseCommentCountBy(@Param("id") Long id, @Param("n") long n);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("""
-    UPDATE Post p
-    SET p.quoteCount = GREATEST(p.quoteCount - :n, 0)
-    WHERE p.id = :id
-""")
+    @Query("UPDATE Post p"+
+    " SET p.quoteCount = GREATEST(p.quoteCount - :n, 0)" +
+    " WHERE p.id = :id")
     void decreaseQuoteCountBy(@Param("id") Long id, @Param("n") long n);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)

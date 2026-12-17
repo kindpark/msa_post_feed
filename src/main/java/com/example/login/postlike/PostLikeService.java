@@ -3,13 +3,17 @@ package com.example.login.postlike;
 import com.example.login.common.BusinessException;
 import com.example.login.common.ErrorCode;
 import com.example.login.event.EventMessage;
+import com.example.login.post.dto.PostResponseDto;
 import com.example.login.post.entity.Post;
 import com.example.login.post.repository.PostRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 @Service
@@ -52,9 +56,30 @@ public class PostLikeService {
                 });
     }
 
+    @Transactional(readOnly = true)
+    public PostLikeUsersResponseDto getLikeUsers(Long postId, Long cursor, int size){
+        if(!postRepository.existsById(postId)){
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+        }
+        int pageSize = Math.clamp(size, 1, 50);
+        // postLike한 유저 목록을 불러온다?
+        List<PostLike> rows = postLikeRepository.findPostLikesByPostId(postId, cursor, Limit.of(pageSize+1));
 
+        Boolean hasNext = rows.size() > pageSize;
+        List<PostLike> likeUsersPage = hasNext ? rows.subList(0, pageSize) : rows;
+
+        // 얻기로 한 페이지 수 만큼
+        Long nextCursor = hasNext ? likeUsersPage.get(likeUsersPage.size() - 1).getId() : null;
+        List<Long> userList = likeUsersPage.stream()
+                .map(PostLike::getUserId)
+                .toList();
+        return new PostLikeUsersResponseDto(userList, nextCursor);
+    }
+    // likepost
     @Transactional(readOnly = true)
     public Set<Long> getLikePosts(Set<Long> posts, Long userId){
         return postLikeRepository.findLikedPostIds(posts, userId);
     }
+
+
 }

@@ -62,8 +62,8 @@ public class PostController {
                 ));
     }
     // 답글 목록 (커서 페이지네이션, 오래된 순)
-// 응답: { posts, nextCursor } — nextCursor 를 다음 요청의 cursor 로 넘기면 이어서 조회, null 이면 끝
-// size: 기본 10, 서비스에서 최대 50 으로 제한
+    // 응답: { posts, nextCursor } — nextCursor 를 다음 요청의 cursor 로 넘기면 이어서 조회, null 이면 끝
+    // size: 기본 10, 서비스에서 최대 50 으로 제한
     @GetMapping("/{postId}/replies")
     public ResponseEntity<PostPageResponseDto> getReplies(
             @AuthenticationPrincipal Long userId,

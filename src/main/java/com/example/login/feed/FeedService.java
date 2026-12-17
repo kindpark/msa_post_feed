@@ -53,8 +53,6 @@ public class FeedService {
         this.readTransaction.setReadOnly(true);
     }
 
-    //팔로워 포스트, 좋아요 읽어옴
-    // 트랜잭션을 걸지 않는다: 캐시가 없으면 user-service 를 HTTP 로 부르는데(최대 8초),
     // 그동안 DB 커넥션을 쥐고 있으면 user-service 가 느려질 때 커넥션 풀까지 바닥난다.
     // DB 조회는 각 repository 트랜잭션과 아래 toPage 의 트랜잭션에서만 한다
     public FeedPageResponseDto getFeed(
