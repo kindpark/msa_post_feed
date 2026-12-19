@@ -16,6 +16,7 @@ import java.util.List;
 @NoArgsConstructor(access= AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Builder
+@DynamicUpdate
 @SQLDelete(sql = "update posts set is_deleted=true where id = ?")
 @SQLRestriction("is_deleted = false")
 @EntityListeners(AuditingEntityListener.class)

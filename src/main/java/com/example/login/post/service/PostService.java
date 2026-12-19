@@ -146,7 +146,7 @@ public class PostService {
     @Transactional
     public void deletePost(Long postId, Long userId){
         // 삭제할 게시글이 존재하는지 확인 및 조회
-        Post post = postRepository.findById(postId)
+        Post post = postRepository.findByIdForUpdate(postId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.POST_NOT_FOUND));
 
         // 권한 검증: 게시글의 작성자와 현재 로그인한 유저의 ID가 일치하는지 확인
