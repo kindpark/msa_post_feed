@@ -6,6 +6,7 @@ import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -97,6 +98,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException e){
         log.warn("지원하지 않는 HTTP 메서드 요청, 요청 메서드 : {}, 허용 메서드 : {}", e.getMethod(), e.getSupportedMethods());
         return toResponse(ErrorResponse.of(ErrorCode.METHOD_NOT_ALLOWED));
+    }
+    // JSON 을 받는 API 에 다른 Content-Type 으로 보낸 경우
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException e){
+        return toResponse(ErrorResponse.of(ErrorCode.UNSUPPORTED_MEDIA_TYPE));
     }
 
     private ResponseEntity<ErrorResponse> toResponse(ErrorResponse body) {

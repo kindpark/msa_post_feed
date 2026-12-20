@@ -113,7 +113,7 @@ public class FeedCache {
         // ① 지금 트랜잭션 안에서 실행 중인가? (@Transactional 메서드 안이면 true)
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             // ② 지금 실행하지 않고, 현재 트랜잭션에 "끝나면 이것도 해 줘" 라고 예약만 걸어 둔다.
-            //    그래서 Redis 를 기다리는 동안 DB 잠금·커넥션을 쥐고 있지 않는다 (커밋이 이미 끝난 뒤라서)
+            //    커밋이 끝난 뒤라 행 잠금은 풀려 있다. 커넥션은 afterCommit 까지 끝나야 반납된다
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 // ③ 커밋이 "성공한 직후"에만 불린다. 롤백되면 불리지 않는다 (지울 필요가 없으니 맞는 동작)
                 @Override
