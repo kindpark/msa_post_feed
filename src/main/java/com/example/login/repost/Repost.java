@@ -9,8 +9,6 @@ import java.time.LocalDateTime;
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@AllArgsConstructor
-@Builder
 @Table(name = "reposts",
         uniqueConstraints = @UniqueConstraint(name = "uk_repost_user_post",
                 columnNames = {"post_id", "user_id"}),

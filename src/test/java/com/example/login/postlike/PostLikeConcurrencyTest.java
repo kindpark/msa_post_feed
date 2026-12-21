@@ -43,11 +43,6 @@ public class PostLikeConcurrencyTest {
         Post savedPost = postRepository.save(Post.builder()
                 .content("1")
                 .userId(1L)
-                .commentCount(0)
-                .repostCount(0)
-                .commentCount(0)
-                .quoteCount(0)
-                .isDeleted(false)
                 .build());
         Long postId = savedPost.getId();
 

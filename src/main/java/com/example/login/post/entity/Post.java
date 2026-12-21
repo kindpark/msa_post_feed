@@ -14,8 +14,6 @@ import java.util.List;
 @Entity
 @Getter
 @NoArgsConstructor(access= AccessLevel.PROTECTED)
-@AllArgsConstructor
-@Builder
 @DynamicUpdate
 @SQLDelete(sql = "update posts set is_deleted=true where id = ?")
 @SQLRestriction("is_deleted = false")
@@ -45,19 +43,14 @@ public class Post {
     @CollectionTable(name="post_images")
     @OrderColumn(name="sort_order")
     @BatchSize(size=100)
-    @Builder.Default
     private List<String> imageUrls=new ArrayList<>();
 
-    @Builder.Default
     @Column(nullable=false)
     private Integer likeCount=0;
-    @Builder.Default
     @Column(nullable = false)
     private Integer commentCount=0;
-    @Builder.Default
     @Column(nullable = false)
     private Integer repostCount=0;
-    @Builder.Default
     @Column(nullable = false)
     private Integer quoteCount=0;
     @CreationTimestamp
@@ -67,9 +60,18 @@ public class Post {
     private LocalDateTime updatedAt;
 
     // 삭제 상태 필드 기본값은 false
-    @Builder.Default
     @Column(nullable = false)
     private boolean isDeleted = false;
+
+    // 글을 쓸 때 정하는 값만 받는다. 카운트와 삭제 여부는 0, false 로 시작한다
+    @Builder
+    private Post(Long userId, Long parentId, Long rootId, Long quoteId, String content) {
+        this.userId = userId;
+        this.parentId = parentId;
+        this.rootId = rootId;
+        this.quoteId = quoteId;
+        this.content = content;
+    }
 
     public void update(Long userId, String content, List<String> imageUrls){
         if(!userId.equals(this.userId)) {
