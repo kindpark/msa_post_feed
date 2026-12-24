@@ -3,7 +3,7 @@
 | 항목 | 내용                                                                   |
 |---|----------------------------------------------------------------------|
 | 문서 버전 | v0.4 (2026-11-18)                                                    |
-| 대상 | Spring Boot 백엔드 (`com.example.login`), Vue 프론트엔드                     |
+| 대상 | Spring Boot 백엔드 (`com.example.postfeed`), Vue 프론트엔드                     |
 | 현재 구조 | 모듈러 모놀리스 (단일 서버 `:8081`, MySQL `user_db`)                            |
 | 목표 구조 | user-service / post-feed-service / notification-service(Spring) 로 분리 |
 
