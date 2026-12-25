@@ -66,7 +66,7 @@ public class RepostService {
         }
         feedCache.evictAfterCommit(userId);
         int currentRepostCount = postRepository.findRepostCountById(postId);
-        return RepostResponseDto.from(reposted, currentRepostCount);
+        return new RepostResponseDto(reposted, currentRepostCount);
     }
     @Transactional
     public PostResponseDto quote(
@@ -78,7 +78,7 @@ public class RepostService {
                 .orElseThrow(()-> new BusinessException(ErrorCode.POST_NOT_FOUND));
 
         // 인용 가능하고, 부모글 있으면 작성
-        Post quotePost = createQuote(dto.getContent(), dto.getImageUrls(), userId, postId);
+        Post quotePost = createQuote(dto.content(), dto.imageUrls(), userId, postId);
 
         Post savedPost = postRepository.save(quotePost);
 

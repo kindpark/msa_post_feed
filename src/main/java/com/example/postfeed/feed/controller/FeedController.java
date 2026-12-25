@@ -15,8 +15,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class FeedController {
     private final FeedService feedService;
-
-
     @GetMapping
     public ResponseEntity<FeedPageResponseDto> getFeed(
             @AuthenticationPrincipal Long userId,

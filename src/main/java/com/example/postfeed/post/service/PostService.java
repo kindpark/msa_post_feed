@@ -71,9 +71,9 @@ public class PostService {
                 //parentId의 sonId 관계 설정
                 .parentId(parentId)
                 .userId(userId)
-                .content(dto.getContent())
+                .content(dto.content())
                 .build();
-        post.changeImages(dto.getImageUrls());
+        post.changeImages(dto.imageUrls());
         //답글 증가
         postRepository.increaseComment(parentId);
         //세이브(답글로)
@@ -121,9 +121,9 @@ public class PostService {
             Long userId){
         Post post = Post.builder()
                 .userId(userId)
-                .content(dto.getContent())
+                .content(dto.content())
                 .build();
-        post.changeImages(dto.getImageUrls());
+        post.changeImages(dto.imageUrls());
         Post saved = postRepository.save(post);
         feedCache.evictAfterCommit(userId);
         return PostResponseDto.from(saved, false, false);
@@ -137,7 +137,7 @@ public class PostService {
         PostWithLiked row = postRepository.findByIdWithLiked(postId, userId)
                 .orElseThrow(()-> new BusinessException(ErrorCode.POST_NOT_FOUND));
         Post post = row.getPost();
-        post.update(userId, dto.getContent(), dto.getImageUrls());
+        post.update(userId, dto.content(), dto.imageUrls());
 
         return PostResponseDto.from(post, row.getLiked(), row.getReposted());
     }
@@ -212,9 +212,7 @@ public class PostService {
 
         Long count =  postRepository.countByUserId(userId);
 
-        return PostCountDto.builder()
-                .count(count)
-                .build();
+        return new PostCountDto(count);
     }
 
 }

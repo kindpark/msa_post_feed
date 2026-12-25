@@ -85,7 +85,7 @@ class FeedRepostIntegrationTest {
     /** 피드 한 페이지를 (글 id, 재게시한 사람) 쌍으로 바꾼다. 원글 항목이면 재게시한 사람은 null */
     private List<Item> items(FeedPageResponseDto page) {
         List<Item> result = new ArrayList<>();
-        for (PostResponseDto p : page.getPosts()) {
+        for (PostResponseDto p : page.posts()) {
             JsonNode by = objectMapper.valueToTree(p).path("repostedBy");
             result.add(new Item(p.getId(), by.isMissingNode() || by.isNull() ? null : by.asLong()));
         }
@@ -144,7 +144,7 @@ class FeedRepostIntegrationTest {
 
         // when
         FeedPageResponseDto first = feedService.getFeed(C, null, 2);
-        FeedPageResponseDto second = feedService.getFeed(C, first.getNextCursor(), 2);
+        FeedPageResponseDto second = feedService.getFeed(C, first.nextCursor(), 2);
 
         // then
         List<Item> all = new ArrayList<>(items(first));

@@ -7,11 +7,7 @@ import lombok.Getter;
 
 import java.util.List;
 
-@Getter
-@AllArgsConstructor
-@Builder
-public class FeedPageResponseDto {
-    private List<PostResponseDto> posts;
-    private Long nextCursor;
-
-}
+public record FeedPageResponseDto (
+    List<PostResponseDto> posts,
+    Long nextCursor
+){}
