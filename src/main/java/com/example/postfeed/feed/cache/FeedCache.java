@@ -41,9 +41,8 @@ public class FeedCache {
             List<FeedEntry> postIdsNewestFirst){
         // zkey 정보 획득
         String zk = zKey(userId);
-        // zkey 초기화? 왜 초기화하지?
-        // 답 : 이전 내용에는 삭제된 글이나 언팔로우한 사람의 글이 남아 있을 수 있다.
-        // 그대로 ZADD만 하면 이것들이 섞이니까, 지우고 새로 넣는 것.
+        // 이전 내용에는 삭제된 글이나 언팔로우한 사람의 글이 남아 있을 수 있다.
+        // 그대로 ZADD만 하면 이것들이 섞이니까, 초기화 하고 새로 넣는것.
         redis.delete(zk);
         // 새로운 아이디의 컬렉션에 담긴 수 만큼 순회를 한다.
         if(!postIdsNewestFirst.isEmpty()){
@@ -95,18 +94,12 @@ public class FeedCache {
 
     /**
      * 내 피드 캐시를 "커밋이 끝난 뒤에" 무효화한다.
-     *
      * 왜 커밋 뒤인가 (outbox 기록이 커밋 전인 것과 반대):
      *  - outbox 는 업무 데이터와 같이 저장되거나 같이 취소돼야 해서 커밋 전(BEFORE_COMMIT).
      *  - 캐시 무효화는 커밋된 결과를 보고 해야 하는 부가 작업이라 커밋 후.
      *    커밋 전에 지우면, 커밋되기 직전에 다른 요청이 피드를 열어 아직 커밋 안 된(옛) 목록으로
      *    캐시를 다시 채울 수 있다 → 새 글이 TTL(60초) 동안 안 보인다.
      *    그리고 롤백되면 애초에 지울 필요가 없었다.
-     *
-     * 왜 필요했나 (2026-11-30 장애 실험): 예전에는 트랜잭션 안에서 evict 를 바로 불러서,
-     * Redis 가 죽으면 evict 예외 → 글 저장까지 롤백됐다. 기다리는 동안 DB 행 잠금과 커넥션도 쥐고 있었다.
-     *
-     * @TransactionalEventListener(phase = AFTER_COMMIT) 도 내부에서 이 방식(TransactionSynchronization)으로 동작한다.
      * 여기서는 이벤트를 따로 만들지 않고 직접 예약했다.
      */
     public void evictAfterCommit(Long userId) {
